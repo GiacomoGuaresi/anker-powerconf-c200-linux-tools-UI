@@ -178,8 +178,8 @@ impl App {
         if let Some(preview) = &self.preview {
             let text = format!("{}×{} · {:.0} fps", size.x, size.y, preview.fps());
             ui.painter().text(
-                rect.left_bottom() + egui::vec2(8.0, -6.0),
-                egui::Align2::LEFT_BOTTOM,
+                rect.left_top() + egui::vec2(8.0, 6.0),
+                egui::Align2::LEFT_TOP,
                 text,
                 egui::FontId::proportional(11.0),
                 Color32::from_white_alpha(170),
@@ -219,53 +219,57 @@ impl App {
         });
     }
 
-    /// The buttons that appear over the video while the pointer is on it.
+    /// The buttons that appear along the bottom of the video while the pointer is on it.
     pub(super) fn video_tools(&mut self, ui: &mut Ui, area: egui::Rect) {
-        let corner = area.right_top() + egui::vec2(-8.0, 8.0);
+        const MARGIN: f32 = 10.0;
         let strip = egui::Rect::from_min_max(
-            egui::pos2(area.left() + 8.0, corner.y),
-            egui::pos2(corner.x, corner.y + ui.spacing().interact_size.y),
+            egui::pos2(
+                area.left() + MARGIN,
+                area.bottom() - MARGIN - widgets::OVERLAY_BUTTON,
+            ),
+            egui::pos2(area.right() - MARGIN, area.bottom() - MARGIN),
         );
         let mut tools = ui.new_child(
             egui::UiBuilder::new()
                 .max_rect(strip)
                 .layout(Layout::right_to_left(Align::Center)),
         );
+        tools.spacing_mut().item_spacing.x = 6.0;
 
-        let label = if self.fullscreen {
-            "Exit full screen"
+        let (icon, name) = if self.fullscreen {
+            (icons::LEAVE_FULL_SCREEN, "Leave full screen")
         } else {
-            "Full screen"
+            (icons::FULL_SCREEN, "Full screen")
         };
-        if tools
-            .button(label)
-            .on_hover_text("Double-click the video or press F")
+        let hint = format!("{name} (double-click the video, or F)");
+        if widgets::overlay_button(&mut tools, icon, name, false)
+            .on_hover_text(hint)
             .clicked()
         {
             self.set_fullscreen(ui.ctx(), !self.fullscreen);
         }
-        let mirror = egui::Button::new("Mirror").selected(self.mirrored);
-        if tools
-            .add(mirror)
+        if widgets::overlay_button(&mut tools, icons::MIRROR, "Mirror", self.mirrored)
             .on_hover_text("Flip the picture in this window only, like a mirror")
             .clicked()
         {
             self.mirrored = !self.mirrored;
         }
-        let grid = egui::Button::new("Grid").selected(self.grid);
-        if tools
-            .add(grid)
+        if widgets::overlay_button(&mut tools, icons::GRID, "Grid", self.grid)
             .on_hover_text("Show the lines of the rule of thirds")
             .clicked()
         {
             self.grid = !self.grid;
         }
-        let hint = format!(
-            "Stop the video and release the camera ({})",
-            ui.ctx().format_shortcut(&PREVIEW)
-        );
-        if tools.button("Turn off").on_hover_text(hint).clicked() {
-            self.toggle_preview(ui.ctx());
-        }
+
+        // Apart from the rest, against the other edge.
+        tools.with_layout(Layout::left_to_right(Align::Center), |tools| {
+            let hint = format!("Turn off the camera ({})", tools.ctx().format_shortcut(&PREVIEW));
+            if widgets::overlay_button(tools, icons::VIDEO_OFF, "Turn off the camera", false)
+                .on_hover_text(hint)
+                .clicked()
+            {
+                self.toggle_preview(tools.ctx());
+            }
+        });
     }
 }

@@ -137,6 +137,39 @@ pub fn rail_button(ui: &mut Ui, icon: char, name: &str, selected: bool) -> Respo
     response
 }
 
+/// The side of a button drawn over the video.
+pub const OVERLAY_BUTTON: f32 = 34.0;
+
+/// A button over the video: an icon on a dark disc that shows on any picture.
+/// `name` says what it is to who cannot see it.
+pub fn overlay_button(ui: &mut Ui, icon: char, name: &str, selected: bool) -> Response {
+    let (rect, response) = ui.allocate_exact_size(vec2(OVERLAY_BUTTON, OVERLAY_BUTTON), Sense::click());
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), selected, name));
+
+    if ui.is_rect_visible(rect) {
+        let fill = if selected {
+            theme::ACCENT
+        } else if response.hovered() || response.has_focus() {
+            Color32::from_black_alpha(220)
+        } else {
+            Color32::from_black_alpha(150)
+        };
+        ui.painter().rect_filled(rect, 8.0, fill);
+        if response.has_focus() {
+            let ring = Stroke::new(1.5, Color32::WHITE);
+            ui.painter().rect_stroke(rect, 8.0, ring, StrokeKind::Inside);
+        }
+        ui.painter().text(
+            rect.center(),
+            egui::Align2::CENTER_CENTER,
+            icon,
+            egui::FontId::proportional(17.0),
+            Color32::WHITE,
+        );
+    }
+    response
+}
+
 /// The side of a button that shows only an icon.
 pub const ICON_BUTTON: f32 = 22.0;
 
