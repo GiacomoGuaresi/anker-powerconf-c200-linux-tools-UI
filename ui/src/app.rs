@@ -1,4 +1,5 @@
 mod controls;
+mod notices;
 mod panel;
 mod preferences;
 mod profile_ui;
@@ -19,13 +20,12 @@ use crate::settings::{self, Settings};
 use crate::widgets::{self, Axis};
 use crate::window::Geometry;
 use crate::{icons, layout, theme};
+use notices::Notice;
 use panel::View;
 use profile_ui::NameDialog;
 
 /// How often the settings file is checked for changes made from the tray.
 const SETTINGS_CHECK: Duration = Duration::from_secs(1);
-/// How long a confirmation stays in the status line.
-const NOTICE_TIME: Duration = Duration::from_secs(4);
 /// A write slower than this shows the activity indicator.
 const SLOW_WRITE: Duration = Duration::from_millis(400);
 /// How long the window is given to take a new size, and to settle on one.
@@ -38,19 +38,6 @@ const SETTINGS: egui::KeyboardShortcut =
 
 /// The V4L2 menu value for manual exposure, the only one the C200 accepts.
 const MANUAL_EXPOSURE: i32 = 1;
-
-enum Level {
-    Info,
-    Warning,
-    Error,
-}
-
-struct Status {
-    level: Level,
-    text: String,
-    /// When the text gives way to the connection state again.
-    expires: Option<Instant>,
-}
 
 #[derive(PartialEq)]
 enum Confirm {
@@ -73,7 +60,10 @@ pub struct App {
     writing_since: Option<Instant>,
     /// What keeps the camera out of reach, shown in place of the controls.
     problem: Option<Problem>,
-    status: Status,
+    /// What just happened, said over the video for a while.
+    notice: Option<Notice>,
+    /// Where the video is drawn in this frame, if it is.
+    video_area: Option<egui::Rect>,
     confirm: Confirm,
     profile_directory: PathBuf,
     profiles: Vec<String>,
@@ -158,11 +148,8 @@ impl App {
             remembered: HashMap::new(),
             writing_since: None,
             problem: None,
-            status: Status {
-                level: Level::Info,
-                text: "Looking for the camera…".into(),
-                expires: None,
-            },
+            notice: None,
+            video_area: None,
             confirm: Confirm::None,
             profiles: profiles::list(&profile_directory),
             profile_directory,
@@ -206,12 +193,10 @@ impl App {
                     self.problem = None;
                     self.edits.clear();
                     self.remembered.clear();
-                    self.rest();
                 }
                 Event::Error(problem) => {
                     // Nothing sent so far can be checked: show what the camera last reported.
                     self.edits.clear();
-                    self.fail(problem.text());
                     self.problem = Some(problem);
                 }
                 Event::WriteFailed { write, error } => self.reject_write(&write, &error),
@@ -271,8 +256,8 @@ impl App {
         self.problem = None;
         if let Some(hint) = kept {
             self.warn(hint.into());
-        } else if recovered || (confirmed && !matches!(self.status.level, Level::Info)) {
-            self.rest();
+        } else if recovered || confirmed {
+            self.settle();
         }
 
         if let Some(name) = self.apply_on_connect.take() {
@@ -306,57 +291,6 @@ impl App {
             edited.or_else(|| self.remembered.get(&control.name).copied())
         } else {
             edited.or(control.value)
-        }
-    }
-
-    fn fail(&mut self, text: String) {
-        self.status = Status {
-            level: Level::Error,
-            text,
-            expires: None,
-        };
-    }
-
-    fn warn(&mut self, text: String) {
-        self.status = Status {
-            level: Level::Warning,
-            text,
-            expires: None,
-        };
-    }
-
-    /// Confirms something the user did, for a few seconds.
-    fn notice(&mut self, text: String) {
-        self.status = Status {
-            level: Level::Info,
-            text,
-            expires: Some(Instant::now() + NOTICE_TIME),
-        };
-    }
-
-    /// Puts the connection state back in the status line.
-    fn rest(&mut self) {
-        if let (None, Some(problem)) = (&self.dump, &self.problem) {
-            self.fail(problem.text());
-            return;
-        }
-        let text = match &self.dump {
-            Some(dump) => format!("Connected · {}", dump.device),
-            None => "No camera connected".into(),
-        };
-        self.status = Status {
-            level: Level::Info,
-            text,
-            expires: None,
-        };
-    }
-
-    fn expire_status(&mut self, ctx: &egui::Context) {
-        if let Some(expires) = self.status.expires {
-            match expires.checked_duration_since(Instant::now()) {
-                Some(left) if !left.is_zero() => ctx.request_repaint_after(left),
-                _ => self.rest(),
-            }
         }
     }
 
@@ -448,7 +382,7 @@ impl eframe::App for App {
         self.sync_settings();
         self.track_geometry(ui.ctx());
         self.shortcuts(ui);
-        self.expire_status(ui.ctx());
+        self.video_area = None;
 
         // In full screen the video is all there is.
         let fullscreen = self.fullscreen && self.preview_on;
@@ -503,6 +437,7 @@ impl eframe::App for App {
         if let Some(dump) = &dump {
             self.dialogs(ui, dump);
         }
+        self.show_notice(&ctx);
 
         self.take_screenshot(&ctx);
     }

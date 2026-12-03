@@ -183,13 +183,20 @@ impl App {
             });
     }
 
-    /// The state of the connection, or what last went well or wrong.
+    /// The state of the connection with the camera.
     fn status_line(&self, ui: &mut Ui) {
-        let (dot, colour) = match self.status.level {
-            Level::Info if self.dump.is_some() => (theme::OK, ui.visuals().weak_text_color()),
-            Level::Info => (ui.visuals().weak_text_color(), ui.visuals().weak_text_color()),
-            Level::Warning => (theme::WARNING, theme::WARNING),
-            Level::Error => (theme::ERROR, theme::ERROR),
+        let quiet = ui.visuals().weak_text_color();
+        let (dot, colour, text) = match (&self.problem, &self.dump) {
+            (Some(problem), _) => {
+                let text = match problem {
+                    Problem::PermissionDenied(_) => "No permission to use the camera",
+                    Problem::ToolMissing { .. } => "The camera tool cannot be started",
+                    Problem::Other(_) => "The camera does not answer",
+                };
+                (theme::ERROR, theme::ERROR, text.to_owned())
+            }
+            (None, Some(dump)) => (theme::OK, quiet, format!("Connected · {}", dump.device)),
+            (None, None) => (quiet, quiet, "No camera connected".to_owned()),
         };
         ui.horizontal(|ui| {
             let (rect, _) = ui.allocate_exact_size(egui::vec2(8.0, 14.0), egui::Sense::hover());
@@ -207,9 +214,11 @@ impl App {
                     }
                 }
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                    let text = RichText::new(&self.status.text).color(colour).small();
-                    // A long message is cut short; the rest shows on hover.
-                    ui.add(egui::Label::new(text).truncate());
+                    let label = egui::Label::new(RichText::new(text).color(colour).small()).truncate();
+                    let line = ui.add(label);
+                    if let Some(problem) = &self.problem {
+                        line.on_hover_text(problem.text());
+                    }
                 });
             });
         });

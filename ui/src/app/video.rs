@@ -111,6 +111,7 @@ impl App {
 
     pub(super) fn video(&mut self, ui: &mut Ui) {
         let area = ui.max_rect();
+        self.video_area = Some(area);
         ui.painter().rect_filled(area, 0.0, theme::VIDEO_BACKGROUND);
         if !self.preview_on {
             self.video_off(ui, area);
