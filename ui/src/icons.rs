@@ -15,7 +15,8 @@ pub const SETTINGS: char = '\u{e157}';
 pub const VIDEO_OFF: char = '\u{e1a5}';
 pub const HIDE_VIDEO: char = '\u{e436}';
 pub const SHOW_VIDEO: char = '\u{e438}';
-pub const RESET: char = '\u{e14b}';
+pub const LESS: char = '\u{e11f}';
+pub const MORE: char = '\u{e140}';
 pub const RENAME: char = '\u{e1f8}';
 pub const DELETE: char = '\u{e18d}';
 

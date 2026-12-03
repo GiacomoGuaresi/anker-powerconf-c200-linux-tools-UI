@@ -31,6 +31,15 @@ pub const VIDEO_WIDTH: f32 = 824.0;
 /// What is behind the video, and in its place while the camera is off.
 pub const VIDEO_BACKGROUND: Color32 = Color32::from_gray(14);
 
+/// The surface of a card, which stands out from the panel behind it.
+pub fn card_fill(visuals: &egui::Visuals) -> Color32 {
+    if visuals.dark_mode {
+        Color32::from_gray(36)
+    } else {
+        Color32::WHITE
+    }
+}
+
 pub fn apply(ctx: &egui::Context) {
     for theme in [Theme::Light, Theme::Dark] {
         ctx.style_mut_of(theme, |style| {

@@ -33,7 +33,7 @@ pub struct Geometry {
 impl Default for Geometry {
     fn default() -> Self {
         Self {
-            height: 700.0,
+            height: 740.0,
             width: COMPACT_WIDTH,
             wide_width: COMPACT_WIDTH + theme::VIDEO_WIDTH,
             preview: false,

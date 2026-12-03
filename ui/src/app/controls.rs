@@ -56,7 +56,6 @@ impl App {
 
         let available = |name: &str| dump.control(name).is_some_and(|control| control.available);
         egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-            let mut first = true;
             for group in page.groups {
                 let shown = group.controls.iter().any(|&name| match name {
                     "pan_tilt" => available("pan_absolute") && available("tilt_absolute"),
@@ -65,21 +64,20 @@ impl App {
                 if !shown {
                     continue;
                 }
-                if !first {
-                    ui.separator();
-                }
-                first = false;
 
                 if let Some(title) = group.title {
+                    ui.add_space(2.0);
                     ui.label(RichText::new(title).weak().small());
                 }
-                for &name in group.controls {
-                    if name == "pan_tilt" {
-                        self.pan_tilt_row(ui, dump);
-                    } else if let Some(control) = dump.control(name).filter(|control| control.available) {
-                        self.control_row(ui, control);
+                widgets::card(ui, |ui| {
+                    for &name in group.controls {
+                        if name == "pan_tilt" {
+                            self.pan_tilt_row(ui, dump);
+                        } else if let Some(control) = dump.control(name).filter(|control| control.available) {
+                            self.control_row(ui, control);
+                        }
                     }
-                }
+                });
             }
         });
     }
@@ -107,37 +105,22 @@ impl App {
         }
     }
 
-    /// Puts a control back to its factory value, where the camera tells it.
-    fn reset_button(&mut self, ui: &mut Ui, control: &Control) {
-        let Some(default) = control.default else {
-            return;
-        };
-        let current = self.shown_value(control);
-        let reset = ui.add_enabled(current != default, widgets::icon_button(icons::RESET));
-        let hint = format!("Reset to {}", layout::describe(control, default));
-        if reset.on_hover_text(hint).clicked() {
-            self.set(control, default);
-        }
-    }
-
     fn anti_flicker(&mut self, ui: &mut Ui, control: &Control) {
         const FREQUENCIES: [i32; 2] = [50, 60];
         let current = self.shown_value(control);
         let selected = FREQUENCIES.iter().position(|&frequency| frequency == current);
 
         ui.label(layout::label(&control.name));
-        ui.horizontal(|ui| {
-            let labels = FREQUENCIES.map(|frequency| format!("{frequency} Hz"));
-            if let Some(index) = widgets::segmented(ui, &labels, selected) {
-                if selected != Some(index) {
-                    self.set(control, FREQUENCIES[index]);
-                }
+        let labels = FREQUENCIES.map(|frequency| format!("{frequency} Hz"));
+        if let Some(index) = widgets::segmented(ui, &labels, selected) {
+            if selected != Some(index) {
+                self.set(control, FREQUENCIES[index]);
             }
-            if selected.is_none() {
-                ui.weak("not set here yet")
-                    .on_hover_text("The camera cannot tell which one it uses. Choose one to set it.");
-            }
-        });
+        }
+        if selected.is_none() {
+            ui.label(RichText::new("Not set here yet.").weak().small())
+                .on_hover_text("The camera cannot tell which one it uses. Choose one to set it.");
+        }
     }
 
     /// The name on the left and the switch against the right edge.
@@ -157,17 +140,20 @@ impl App {
         }
     }
 
-    /// The name and the value on one line, the slider across the next.
+    /// The name and the value on one line; below, the slider between a
+    /// button to lower it and one to raise it.
     fn slider(&mut self, ui: &mut Ui, control: &Control) {
         let (Some(min), Some(max)) = (control.min, control.max) else {
             return;
         };
         let step = control.step.unwrap_or(1).max(1);
+        let nudge = layout::nudge(&control.name, step);
+        let label = layout::label(&control.name);
         let current = self.shown_value(control);
         let mut value = current;
 
         ui.horizontal(|ui| {
-            ui.label(layout::label(&control.name));
+            ui.label(label);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.add(
                     egui::DragValue::new(&mut value)
@@ -178,15 +164,37 @@ impl App {
                         })
                         .custom_parser(|text| layout::parse_value(&control.name, text)),
                 );
-                self.reset_button(ui, control);
             });
         });
-        ui.spacing_mut().slider_width = ui.available_width();
-        ui.add(
-            egui::Slider::new(&mut value, min..=max)
-                .step_by(f64::from(step))
-                .show_value(false),
-        );
+        ui.horizontal(|ui| {
+            // So the two buttons are as small as their icons allow.
+            ui.spacing_mut().button_padding = egui::vec2(2.0, 2.0);
+            let less = ui.add_enabled(current > min, widgets::icon_button(icons::LESS));
+            if less.on_hover_text(format!("Lower {label}")).clicked() {
+                value = (current - nudge).max(min);
+            }
+
+            let gap = ui.spacing().item_spacing.x;
+            ui.spacing_mut().slider_width = ui.available_width() - widgets::ICON_BUTTON - gap;
+            let slider = ui.add(
+                egui::Slider::new(&mut value, min..=max)
+                    .step_by(f64::from(step))
+                    .show_value(false),
+            );
+            if let Some(default) = control.default {
+                // The second click of the two lands on the slider as well.
+                if slider.double_clicked() {
+                    value = default;
+                }
+                let default = layout::describe(control, default);
+                slider.on_hover_text(format!("Double-click for the factory value, {default}"));
+            }
+
+            let more = ui.add_enabled(current < max, widgets::icon_button(icons::MORE));
+            if more.on_hover_text(format!("Raise {label}")).clicked() {
+                value = (current + nudge).min(max);
+            }
+        });
 
         if value != current {
             self.set(control, value);
@@ -208,14 +216,11 @@ impl App {
             .map(|choice| layout::choice_label(&control.name, choice))
             .collect();
 
-        // On a row of its own, so the track is only as wide as its choices.
-        ui.horizontal(|ui| {
-            if let Some(index) = widgets::segmented(ui, &labels, selected) {
-                if selected != Some(index) {
-                    self.set(control, control.choices[index].value);
-                }
+        if let Some(index) = widgets::segmented(ui, &labels, selected) {
+            if selected != Some(index) {
+                self.set(control, control.choices[index].value);
             }
-        });
+        }
     }
 
     fn combo(&mut self, ui: &mut Ui, control: &Control) {

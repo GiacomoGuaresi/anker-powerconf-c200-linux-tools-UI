@@ -120,6 +120,20 @@ fn unit(name: &str) -> (f64, usize, &'static str) {
     }
 }
 
+/// How far a press of − or + moves a numeric control: a change worth seeing,
+/// in whole steps of the camera.
+pub fn nudge(name: &str, step: i32) -> i32 {
+    let step = step.max(1);
+    let wanted = match name {
+        // A tenth of the zoom factor.
+        "zoom_absolute" => 10,
+        "white_balance_temperature" => 100,
+        _ => 1,
+    };
+    // Rounded up to whole steps.
+    (wanted + step - 1) / step * step
+}
+
 /// A value of a numeric control with its unit, such as `4500 K`.
 pub fn format_value(name: &str, value: i32) -> String {
     let (factor, decimals, suffix) = unit(name);
@@ -212,6 +226,16 @@ mod tests {
         assert_eq!(format_value("exposure_time_absolute", 156), "15.6 ms");
         assert_eq!(format_value("zoom_absolute", 175), "1.75×");
         assert_eq!(format_value("brightness", 50), "50");
+    }
+
+    #[test]
+    fn nudges_by_whole_steps() {
+        assert_eq!(nudge("brightness", 1), 1);
+        assert_eq!(nudge("zoom_absolute", 1), 10);
+        assert_eq!(nudge("white_balance_temperature", 10), 100);
+        assert_eq!(nudge("white_balance_temperature", 30), 120);
+        assert_eq!(nudge("focus_absolute", 5), 5);
+        assert_eq!(nudge("brightness", 0), 1);
     }
 
     #[test]

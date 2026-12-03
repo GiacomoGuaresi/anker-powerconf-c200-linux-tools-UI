@@ -50,32 +50,59 @@ pub fn toggle(ui: &mut Ui, on: &mut bool) -> Response {
     response
 }
 
-/// A row of choices where exactly one is in effect, joined in one track.
-/// Returns the position of the choice that was clicked.
+/// A row of choices where exactly one is in effect, joined in one track that
+/// takes the width there is. Returns the position of the choice that was clicked.
 pub fn segmented(ui: &mut Ui, labels: &[impl AsRef<str>], selected: Option<usize>) -> Option<usize> {
+    const MARGIN: f32 = 2.0;
+    const GAP: f32 = 2.0;
+    let count = labels.len().max(1) as f32;
+    let each = ((ui.available_width() - 2.0 * MARGIN - GAP * (count - 1.0)) / count).floor();
+
     let mut clicked = None;
     egui::Frame::new()
         .fill(ui.visuals().widgets.inactive.weak_bg_fill)
         .corner_radius(7)
-        .inner_margin(2)
+        .inner_margin(MARGIN)
         .show(ui, |ui| {
-            let spacing = ui.spacing_mut();
-            spacing.item_spacing.x = 2.0;
-            spacing.button_padding = vec2(8.0, 2.0);
-            spacing.interact_size.y = 20.0;
+            ui.horizontal(|ui| {
+                let spacing = ui.spacing_mut();
+                spacing.item_spacing.x = GAP;
+                spacing.button_padding = vec2(4.0, 2.0);
 
-            for (index, label) in labels.iter().enumerate() {
-                let button = if selected == Some(index) {
-                    primary_button(label.as_ref())
-                } else {
-                    egui::Button::new(label.as_ref()).frame_when_inactive(false)
-                };
-                if ui.add(button.corner_radius(5)).clicked() {
-                    clicked = Some(index);
+                for (index, label) in labels.iter().enumerate() {
+                    let button = if selected == Some(index) {
+                        primary_button(label.as_ref())
+                    } else {
+                        egui::Button::new(label.as_ref()).frame_when_inactive(false)
+                    };
+                    let button = button.corner_radius(5).min_size(vec2(each, 22.0));
+                    if ui.add(button).clicked() {
+                        clicked = Some(index);
+                    }
                 }
-            }
+            });
         });
     clicked
+}
+
+/// A surface that sets a group of controls apart from the panel.
+pub fn card<R>(ui: &mut Ui, contents: impl FnOnce(&mut Ui) -> R) -> R {
+    let visuals = ui.visuals();
+    let outline = if visuals.dark_mode {
+        Stroke::NONE
+    } else {
+        visuals.widgets.noninteractive.bg_stroke
+    };
+    egui::Frame::new()
+        .fill(theme::card_fill(visuals))
+        .stroke(outline)
+        .corner_radius(8)
+        .inner_margin(10)
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            contents(ui)
+        })
+        .inner
 }
 
 /// A square button of the rail, showing only an icon. `name` says what it is
@@ -110,9 +137,14 @@ pub fn rail_button(ui: &mut Ui, icon: char, name: &str, selected: bool) -> Respo
     response
 }
 
+/// The side of a button that shows only an icon.
+pub const ICON_BUTTON: f32 = 22.0;
+
 /// A small button without a frame, showing only an icon.
 pub fn icon_button<'a>(icon: char) -> egui::Button<'a> {
-    egui::Button::new(RichText::new(icon).size(15.0)).frame(false)
+    egui::Button::new(RichText::new(icon).size(15.0))
+        .frame_when_inactive(false)
+        .min_size(vec2(ICON_BUTTON, ICON_BUTTON))
 }
 
 /// The button for what a dialog is about.
@@ -197,7 +229,7 @@ impl Axis {
 }
 
 /// The widest the pan/tilt pad gets.
-const PAD_WIDTH: f32 = 220.0;
+const PAD_WIDTH: f32 = 200.0;
 
 /// A rectangle with a draggable dot: horizontal position is pan, vertical is
 /// tilt. Returns the new values while the dot is being moved.
