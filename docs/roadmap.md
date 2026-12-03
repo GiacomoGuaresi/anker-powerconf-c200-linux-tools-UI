@@ -105,6 +105,7 @@ Aggiornato al 2026-12-03.
 | 7 — Pacchetti nativi | Scritta. Tarball e `.deb` amd64 costruiti e controllati in locale. Pubblicati con la release `v0.1.0`; l'AppImage x86_64 è stata provata. Da provare: installazione del `.deb` con `apt` e i pacchetti arm64 |
 | 8 — Flatpak | Scritta e verificata su KDE Wayland per x86_64: build senza rete, controlli e anteprima nella sandbox, tray, avvio al login tramite il portale Background. Il bundle è pubblicato con la release `v0.1.0`. Flathub: valutato, non inviato; vedi `build-e-release.md` |
 | 9 — Rifinitura UI/UX | Scritta. Verificata con le schermate (`--screenshot`) su camera reale: schermate di errore, barra dei profili e dialoghi, controlli in tema chiaro e scuro, anteprima affiancata e sovrapposta. Da provare a mano tutto ciò che richiede clic o tastiera: dialogo delle modifiche non salvate, gestione dei profili, reset, frecce sul pad, scorciatoie, divisore, schermo intero, ridimensionamento ricordato, notifiche dalla tray |
+| 10 — Nuova disposizione | Scritta. Verificata con le schermate (`--screenshot`) su camera reale: le quattro pagine, tema chiaro e scuro, video acceso con i suoi pulsanti, finestra compatta e stretta, avvisi, camera non raggiungibile. Da provare a mano tutto ciò che richiede clic o tastiera: cambio pagina, pulsanti − e +, doppio clic sugli slider, reset di pagina, pagina dei profili, chiusura e scadenza degli avvisi, pulsanti sul video, passaggio alla finestra compatta |
 
 Esiti delle verifiche dell'iterazione 0: [controlli.md](controlli.md#comportamenti-verificati-sul-device).
 Hanno cambiato il progetto in tre punti:
@@ -273,6 +274,28 @@ Obiettivo: togliere gli attriti emersi dall'uso, senza cambiare il layout deciso
 Differenze rispetto alle decisioni iniziali: "Reset all" è nel menu *More* invece che nella barra; la
 dimensione della finestra sta in `window.json` e non in `settings.json`, perché quest'ultimo è
 condiviso con il processo residente e viene riletto a ogni modifica.
+
+### Iterazione 10 — Nuova disposizione
+
+Obiettivo: una finestra più comoda, con la struttura del programma di Anker per Windows e macOS,
+senza riprenderne marchio né icone.
+
+| Storia | Criterio di accettazione |
+| --- | --- |
+| Trovare un controllo senza scorrere | Barra laterale di icone con quattro pagine: Framing, Image, Light, Profiles. Ogni pagina sta nella finestra predefinita |
+| Avere sempre sott'occhio camera e profilo | Nome della camera, stato della connessione e profilo in uso in testa al pannello, uguali su ogni pagina |
+| Vedere il video accanto ai controlli | Area video sempre presente; a camera spenta un segnaposto offre di accenderla |
+| Regolare durante una chiamata | L'area video si nasconde e resta una finestra piccola con i soli controlli; la camera viene spenta |
+| Regolare di fino | Pulsanti − e + ai lati degli slider; doppio clic per il valore di fabbrica; reset per pagina |
+| Distinguere i gruppi | Ogni gruppo di controlli è su una scheda con il suo titolo |
+| Sapere cosa è successo | Conferme, avvertimenti ed errori compaiono sopra il video, spariscono da soli e si possono chiudere |
+| Agire sul video | Griglia, specchio, schermo intero e spegnimento come icone lungo il bordo inferiore del video |
+| Gestire i profili | La pagina Profiles applica, ripristina, rinomina ed elimina; sostituisce il menu *More* |
+
+Differenze rispetto alle decisioni iniziali: le sezioni richiudibili e la barra superiore non ci sono
+più; il pannello ha larghezza fissa e non c'è più il divisore trascinabile; il reset del singolo
+controllo è il doppio clic sullo slider; il tema predefinito è quello scuro; le icone vengono da un
+font incluso nel binario come file, senza nuove dipendenze cargo.
 
 ## Rischi
 

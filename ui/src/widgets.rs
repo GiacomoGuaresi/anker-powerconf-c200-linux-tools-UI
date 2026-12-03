@@ -19,7 +19,12 @@ pub fn toggle(ui: &mut Ui, on: &mut bool) -> Response {
     if ui.is_rect_visible(rect) {
         let how_on = ui.ctx().animate_bool_responsive(response.id, *on);
         let visuals = ui.visuals();
-        let off_colour = visuals.widgets.inactive.bg_fill;
+        // Darker than the other widgets on a light theme, to show on a white card.
+        let off_colour = if visuals.dark_mode {
+            visuals.widgets.inactive.bg_fill
+        } else {
+            Color32::from_gray(180)
+        };
         let mut track = lerp_colour(off_colour, theme::ACCENT, how_on);
         let mut knob = Color32::WHITE;
         if !ui.is_enabled() {

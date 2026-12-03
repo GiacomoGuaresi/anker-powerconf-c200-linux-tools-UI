@@ -25,7 +25,7 @@ Anker ships its camera software for Windows and macOS only. On Linux the C200 wo
 ## Features
 
 - **Every camera setting in one window**: field of view (65°, 78°, 95°), zoom, pan and tilt, mirror, brightness, contrast, saturation, sharpness, HDR, exposure, white balance, focus and anti-flicker. Changes apply as you move the controls.
-- **Live preview** beside the controls, so you see what you change.
+- **Live preview** beside the controls, so you see what you change, with a rule-of-thirds grid and full screen.
 - **Profiles**: save a set of settings under a name and switch between them.
 - **Tray icon**: apply a profile or a field of view without opening the window.
 - **Automatic restore**: the profile in use is applied again when the camera is plugged in, and at login if you want.
@@ -88,7 +88,15 @@ Your user needs access to the camera device. On most desktops this is automatic;
 
 Closing the window leaves the tray icon running; choose *Quit* in its menu to exit. This and the start at login are in *Settings*.
 
-The window says what is wrong and how to fix it when it cannot reach the camera, asks before a profile replaces unsaved changes, and remembers its size. `Ctrl+S` saves the profile, `Ctrl+P` turns the preview on and off, `Ctrl+,` opens the settings. Errors that happen while only the tray icon is running arrive as desktop notifications.
+The icons on the left choose the page: *Framing*, *Image*, *Light* and *Profiles*. The camera, its state and the profile in use stay above every page.
+
+- **Sliders**: the buttons beside a slider move it by one step, a double click on it restores the factory value, and *Reset* does that for the whole page.
+- **Video**: *Turn on the camera* shows it. With the pointer on the video, the buttons along its bottom add a rule-of-thirds grid, mirror the picture, fill the screen (also a double click, or `F`) and turn the camera off.
+- **Small window**: the button above the settings, at the bottom left, hides the video and leaves only the controls, handy during a call.
+- **Profiles**: a dot beside the profile shows unsaved changes, and the window asks before another profile replaces them. The *Profiles* page applies, renames and deletes any of them.
+- **Keyboard**: `Ctrl+1`…`Ctrl+4` choose the page, `Ctrl+S` saves the profile, `Ctrl+P` turns the camera on and off, `Ctrl+,` opens the settings; the arrow keys move the pan/tilt pad when it has the focus.
+
+The window says what is wrong and how to fix it when it cannot reach the camera, and remembers its size and page. Errors that happen while only the tray icon is running arrive as desktop notifications.
 
 Three things about this camera are worth knowing:
 

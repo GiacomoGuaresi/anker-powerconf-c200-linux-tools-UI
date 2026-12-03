@@ -33,9 +33,16 @@ Programma separato in Rust con egui, che usa il CLI come backend.
 | --- | --- |
 | `ui/src/main.rs` | Avvio e opzioni della finestra |
 | `ui/src/backend.rs` | Thread che invoca il CLI, tipi del JSON, accorpamento delle scritture |
-| `ui/src/app.rs` | Finestra: barra, sezioni, righe dei controlli, dialoghi di conferma |
-| `ui/src/layout.rs` | Nomi mostrati, raggruppamento in sezioni, unità di misura, testi dei suggerimenti |
-| `ui/src/widgets.rs` | Interruttore, pad pan/tilt, selettore segmentato, pulsanti e conferme dei dialoghi |
+| `ui/src/app.rs` | Finestra: stato, eventi del backend, scorciatoie, disposizione di barra laterale, pannello e video |
+| `ui/src/app/panel.rs` | Barra laterale delle pagine e pannello: nome della camera, stato della connessione, schermate di errore |
+| `ui/src/app/controls.rs` | Pagina dei controlli: schede, righe, reset, conferme |
+| `ui/src/app/profile_ui.rs` | Profilo in uso, pagina dei profili e relativi dialoghi |
+| `ui/src/app/video.rs` | Area video, pulsanti sopra il video, schermo intero, dimensione della finestra |
+| `ui/src/app/notices.rs` | Avvisi temporanei: conferme, avvertimenti, errori |
+| `ui/src/app/preferences.rs` | Dialogo delle impostazioni e allineamento con il file condiviso |
+| `ui/src/layout.rs` | Nomi mostrati, pagine e gruppi dei controlli, unità di misura, testi dei suggerimenti |
+| `ui/src/icons.rs` | Icone: sottoinsieme del font Lucide in `ui/assets/icons/`, incluso nel binario |
+| `ui/src/widgets.rs` | Interruttore, pad pan/tilt, selettore segmentato, schede, pulsanti a icona, conferme dei dialoghi |
 | `ui/src/daemon.rs` | Processo residente: icona nella tray, apertura della finestra, ripristino del profilo |
 | `ui/src/settings.rs` | Impostazioni condivise tra finestra e tray, avvio al login |
 | `ui/src/flatpak.rs` | Riconosce la sandbox Flatpak e chiede l'avvio al login al portale Background |
@@ -77,9 +84,9 @@ quando la finestra è chiusa.
   ripristino automatico e nome del profilo in uso. Lo scrivono entrambi i processi; la finestra lo
   rilegge quando cambia, così un profilo applicato dalla tray compare anche lì.
 - **Dimensione della finestra.** `~/.config/anker-c200/window.json` contiene altezza, larghezza con e
-  senza anteprima e stato dell'anteprima. Lo scrive solo la finestra, quando la dimensione smette di
-  cambiare e alla chiusura. Sezioni aperte e larghezza del pannello dei controlli sono invece nella
-  memoria di egui, salvata da eframe in `~/.local/share/anker-c200-ui/`.
+  senza area video, se l'area video è nascosta e se la camera trasmetteva. Lo scrive solo la finestra,
+  quando la dimensione smette di cambiare e alla chiusura. La pagina in vista è invece nella memoria
+  di egui, salvata da eframe in `~/.local/share/anker-c200-ui/`.
 - **Errori senza finestra.** Il processo residente segnala gli errori con una notifica del desktop
   (`org.freedesktop.Notifications` via `zbus`), oltre che su stderr.
 - **Avvio al login.** L'opzione crea `~/.config/autostart/anker-c200-ui.desktop`, che lancia il
