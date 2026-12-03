@@ -1,5 +1,5 @@
-mod bars;
 mod controls;
+mod panel;
 mod preferences;
 mod profile_ui;
 mod video;
@@ -18,12 +18,13 @@ use crate::profiles::{self, Profile};
 use crate::settings::{self, Settings};
 use crate::widgets::{self, Axis};
 use crate::window::Geometry;
-use crate::{layout, theme};
+use crate::{icons, layout, theme};
+use panel::View;
 use profile_ui::NameDialog;
 
 /// How often the settings file is checked for changes made from the tray.
 const SETTINGS_CHECK: Duration = Duration::from_secs(1);
-/// How long a confirmation stays in the status bar.
+/// How long a confirmation stays in the status line.
 const NOTICE_TIME: Duration = Duration::from_secs(4);
 /// A write slower than this shows the activity indicator.
 const SLOW_WRITE: Duration = Duration::from_millis(400);
@@ -85,7 +86,8 @@ pub struct App {
     delete_dialog: Option<String>,
     /// The profile chosen while the one in use has unsaved changes.
     switch_dialog: Option<String>,
-    manage_dialog: bool,
+    /// The page in view.
+    view: View,
     settings: Settings,
     settings_seen: Option<SystemTime>,
     settings_checked: Instant,
@@ -128,8 +130,13 @@ impl App {
         screenshot: Option<PathBuf>,
         geometry: Geometry,
         profile: Option<String>,
+        page: Option<&str>,
     ) -> Self {
         theme::apply(&cc.egui_ctx);
+        icons::install(&cc.egui_ctx);
+        let view = page
+            .and_then(View::named)
+            .unwrap_or_else(|| View::remembered(&cc.egui_ctx));
 
         let profile_directory = profiles::directory();
         let settings = settings::load();
@@ -164,7 +171,7 @@ impl App {
             name_dialog: None,
             delete_dialog: None,
             switch_dialog: None,
-            manage_dialog: false,
+            view,
             settings,
             settings_seen: settings::modified(),
             settings_checked: Instant::now(),
@@ -327,17 +334,14 @@ impl App {
         };
     }
 
-    /// Puts the connection state back in the status bar.
+    /// Puts the connection state back in the status line.
     fn rest(&mut self) {
         if let (None, Some(problem)) = (&self.dump, &self.problem) {
             self.fail(problem.text());
             return;
         }
         let text = match &self.dump {
-            Some(dump) => match self.devices.iter().find(|device| device.path == dump.device) {
-                Some(device) => format!("Connected: {} · {}", device.short_name(), dump.device),
-                None => format!("Connected: {}", dump.device),
-            },
+            Some(dump) => format!("Connected · {}", dump.device),
             None => "No camera connected".into(),
         };
         self.status = Status {
@@ -359,7 +363,6 @@ impl App {
     /// The keys that work anywhere in the window while no dialog is open.
     fn shortcuts(&mut self, ui: &mut Ui) {
         let dialog_open = self.settings_dialog
-            || self.manage_dialog
             || self.name_dialog.is_some()
             || self.delete_dialog.is_some()
             || self.switch_dialog.is_some()
@@ -367,20 +370,18 @@ impl App {
         if dialog_open {
             return;
         }
-        let pressed = |shortcut| ui.input_mut(|input| input.consume_shortcut(shortcut));
+        let pressed =
+            |shortcut: egui::KeyboardShortcut| ui.input_mut(|input| input.consume_shortcut(&shortcut));
 
-        if pressed(&SAVE) && self.dump.is_some() {
-            match self.active.as_ref().map(|profile| profile.name.clone()) {
-                Some(name) if self.profile_modified() => {
-                    if let Err(error) = self.save_profile(&name) {
-                        self.fail(error);
-                    }
-                }
-                Some(_) => {}
-                None => self.name_dialog = Some(NameDialog::new(None)),
+        if pressed(SAVE) && self.dump.is_some() {
+            self.save_active();
+        }
+        for view in (0..View::COUNT).map(View::at) {
+            if pressed(view.shortcut()) {
+                self.show_view(ui.ctx(), view);
             }
         }
-        if pressed(&PREVIEW) {
+        if pressed(PREVIEW) {
             self.toggle_preview(ui.ctx());
         }
 
@@ -398,7 +399,7 @@ impl App {
                 self.set_fullscreen(ui.ctx(), false);
             }
         }
-        if pressed(&SETTINGS) {
+        if pressed(SETTINGS) {
             self.open_settings();
         }
     }
@@ -451,65 +452,57 @@ impl eframe::App for App {
 
         // In full screen the video is all there is.
         let fullscreen = self.fullscreen && self.preview_on;
-        let padded =
-            |ui: &Ui| egui::Frame::side_top_panel(ui.style()).inner_margin(egui::Margin::symmetric(12, 8));
-        if !fullscreen {
-            egui::Panel::top("top").frame(padded(ui)).show(ui, |ui| {
-                self.top_bar(ui);
-                self.profile_bar(ui);
-            });
-        }
         self.profile_dialogs(ui);
-        if !fullscreen {
-            egui::Panel::bottom("status")
-                .frame(padded(ui))
-                .show(ui, |ui| self.status_bar(ui));
-        }
 
         let ctx = ui.ctx().clone();
         self.sync_preview(&ctx);
 
-        // Taken out while drawing so the rows can borrow it and still record edits.
-        let dump = self.dump.take();
-        let controls = |app: &mut Self, ui: &mut Ui| match &dump {
-            None => app.no_camera(ui),
-            Some(dump) => {
-                egui::ScrollArea::vertical()
-                    .auto_shrink(false)
-                    .show(ui, |ui| app.sections(ui, dump));
-            }
-        };
-        let width = ui.available_width();
+        // A copy, so the rows can read it while they record what is changed.
+        let dump = self.dump.clone();
+        let side = |app: &mut Self, ui: &mut Ui| app.side(ui, dump.as_ref());
+        let video = egui::CentralPanel::default().frame(egui::Frame::NONE);
+        let panel = egui::Frame::side_top_panel(ui.style()).inner_margin(egui::Margin::symmetric(14, 12));
+
         if fullscreen {
-            egui::CentralPanel::default()
-                .frame(egui::Frame::NONE)
-                .show(ui, |ui| self.video(ui));
-        } else if !self.preview_on {
-            egui::CentralPanel::default().show(ui, |ui| controls(self, ui));
-        } else if width >= theme::PANEL_WIDTH + theme::MIN_VIDEO_WIDTH {
-            // The controls can be widened; the video takes what is left.
-            egui::Panel::right("controls")
-                .resizable(true)
-                .default_size(theme::PANEL_WIDTH)
-                .size_range(theme::PANEL_WIDTH..=width - theme::MIN_VIDEO_WIDTH)
-                .show(ui, |ui| controls(self, ui));
-            egui::CentralPanel::default()
-                .frame(egui::Frame::NONE)
-                .show(ui, |ui| self.video(ui));
+            video.show(ui, |ui| self.video(ui));
         } else {
-            // Too narrow for both side by side: the video goes above the controls.
-            let height = (width * 9.0 / 16.0).min(ui.available_height() * 0.5);
-            egui::Panel::top("video")
-                .exact_size(height)
+            let width = ui.available_width() - theme::RAIL_WIDTH;
+            let rail = egui::Frame::side_top_panel(ui.style())
+                .fill(ui.visuals().extreme_bg_color)
+                .inner_margin(egui::Margin::symmetric(0, 8));
+            egui::Panel::left("rail")
+                .exact_size(theme::RAIL_WIDTH)
                 .resizable(false)
-                .frame(egui::Frame::NONE)
-                .show(ui, |ui| self.video(ui));
-            egui::CentralPanel::default().show(ui, |ui| controls(self, ui));
+                .frame(rail)
+                .show(ui, |ui| self.rail(ui));
+
+            if self.geometry.compact {
+                egui::CentralPanel::default()
+                    .frame(panel)
+                    .show(ui, |ui| side(self, ui));
+            } else if width >= theme::PANEL_WIDTH + theme::MIN_VIDEO_WIDTH {
+                egui::Panel::left("panel")
+                    .exact_size(theme::PANEL_WIDTH)
+                    .resizable(false)
+                    .frame(panel)
+                    .show(ui, |ui| side(self, ui));
+                video.show(ui, |ui| self.video(ui));
+            } else {
+                // Too narrow for both side by side: the video goes above the panel.
+                let height = (width * 9.0 / 16.0).min(ui.available_height() * 0.5);
+                egui::Panel::top("video")
+                    .exact_size(height)
+                    .resizable(false)
+                    .frame(egui::Frame::NONE)
+                    .show(ui, |ui| self.video(ui));
+                egui::CentralPanel::default()
+                    .frame(panel)
+                    .show(ui, |ui| side(self, ui));
+            }
         }
         if let Some(dump) = &dump {
             self.dialogs(ui, dump);
         }
-        self.dump = dump;
 
         self.take_screenshot(&ctx);
     }

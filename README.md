@@ -103,6 +103,7 @@ The window has a few options for shortcuts and scripts:
 | `--apply <profile>` | Apply a profile and exit, without a window |
 | `--profile <profile>` | Open the window and apply a profile |
 | `--preview` | Open the window with the video shown |
+| `--page <title>` | Open the window on a page: `framing`, `image`, `light` or `profiles` |
 | `--hidden` | Start in the tray only |
 | `--start-at-login <on\|off>` | Turn the start at login on or off and exit |
 

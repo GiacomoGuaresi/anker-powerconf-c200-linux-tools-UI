@@ -3,10 +3,26 @@
 use super::*;
 
 impl App {
+    /// Turns the video from the camera on or off.
     pub(super) fn toggle_preview(&mut self, ctx: &egui::Context) {
         self.set_fullscreen(ctx, false);
         self.preview_on = !self.preview_on;
         self.geometry.preview = self.preview_on;
+        if self.preview_on {
+            self.set_compact(ctx, false);
+        }
+    }
+
+    /// Hides or shows the video area; the window follows with its width.
+    pub(super) fn set_compact(&mut self, ctx: &egui::Context, compact: bool) {
+        if self.geometry.compact == compact {
+            return;
+        }
+        // Without its area the video would use the camera for nothing.
+        if compact && self.preview_on {
+            self.toggle_preview(ctx);
+        }
+        self.geometry.compact = compact;
         // Until the window has its new width, the old one belongs to the other state.
         self.geometry_hold = Instant::now() + RESIZE_TIME;
         ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(self.geometry.size().into()));
@@ -25,10 +41,10 @@ impl App {
         if !filling && Instant::now() >= self.geometry_hold {
             let size = ctx.content_rect().size();
             self.geometry.height = size.y;
-            if self.preview_on {
-                self.geometry.preview_width = size.x;
-            } else {
+            if self.geometry.compact {
                 self.geometry.width = size.x;
+            } else {
+                self.geometry.wide_width = size.x;
             }
         }
 
@@ -95,7 +111,11 @@ impl App {
 
     pub(super) fn video(&mut self, ui: &mut Ui) {
         let area = ui.max_rect();
-        ui.painter().rect_filled(area, 0.0, Color32::BLACK);
+        ui.painter().rect_filled(area, 0.0, theme::VIDEO_BACKGROUND);
+        if !self.preview_on {
+            self.video_off(ui, area);
+            return;
+        }
 
         // Declared first, so the buttons drawn over the video take their own clicks.
         let surface = ui.interact(area, ui.scope_id().with("video"), egui::Sense::click());
@@ -170,6 +190,34 @@ impl App {
         }
     }
 
+    /// What takes the place of the video while the camera is not sending any.
+    fn video_off(&mut self, ui: &mut Ui, area: egui::Rect) {
+        ui.vertical_centered(|ui| {
+            ui.add_space((area.height() * 0.36).floor());
+            ui.label(RichText::new(icons::VIDEO_OFF).size(40.0).color(Color32::GRAY));
+            if self.dump.is_none() {
+                ui.label(RichText::new("No camera connected").color(Color32::GRAY));
+                return;
+            }
+            ui.label(
+                RichText::new("The camera is off")
+                    .color(Color32::WHITE)
+                    .size(theme::TITLE_SIZE),
+            );
+            ui.label(RichText::new("The controls work without the video.").color(Color32::GRAY));
+            ui.add_space(4.0);
+
+            let hint = format!(
+                "Show the video from the camera ({})",
+                ui.ctx().format_shortcut(&PREVIEW)
+            );
+            let turn_on = ui.add(widgets::primary_button("Turn on the camera"));
+            if turn_on.on_hover_text(hint).clicked() {
+                self.toggle_preview(ui.ctx());
+            }
+        });
+    }
+
     /// The buttons that appear over the video while the pointer is on it.
     pub(super) fn video_tools(&mut self, ui: &mut Ui, area: egui::Rect) {
         let corner = area.right_top() + egui::vec2(-8.0, 8.0);
@@ -210,6 +258,13 @@ impl App {
             .clicked()
         {
             self.grid = !self.grid;
+        }
+        let hint = format!(
+            "Stop the video and release the camera ({})",
+            ui.ctx().format_shortcut(&PREVIEW)
+        );
+        if tools.button("Turn off").on_hover_text(hint).clicked() {
+            self.toggle_preview(ui.ctx());
         }
     }
 }

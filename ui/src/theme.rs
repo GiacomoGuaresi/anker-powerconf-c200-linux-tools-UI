@@ -6,10 +6,9 @@ pub const ACCENT: Color32 = Color32::from_rgb(0, 160, 233);
 pub const WARNING: Color32 = Color32::from_rgb(214, 137, 16);
 pub const ERROR: Color32 = Color32::from_rgb(214, 69, 65);
 
-pub const LABEL_WIDTH: f32 = 132.0;
-/// Room for the widget of a control, so the reset buttons line up after it.
-pub const CONTROL_WIDTH: f32 = 224.0;
-/// Text size of dialog titles and of the application name.
+pub const OK: Color32 = Color32::from_rgb(52, 168, 83);
+
+/// Text size of dialog titles, of the camera name and of the page in view.
 pub const TITLE_SIZE: f32 = 15.0;
 /// Text size of the message shown in place of the controls.
 pub const HEADLINE_SIZE: f32 = 18.0;
@@ -18,11 +17,19 @@ pub const DIALOG_WIDTH: f32 = 320.0;
 pub const WIDE_DIALOG_WIDTH: f32 = 340.0;
 /// Space between the text of a dialog and its buttons.
 pub const DIALOG_GAP: f32 = 6.0;
-pub const PANEL_WIDTH: f32 = 440.0;
-/// The narrowest the video may be beside the controls; below it goes above them.
+/// The strip of icons that chooses the page.
+pub const RAIL_WIDTH: f32 = 56.0;
+/// The side of a button of the rail, and the size of its icon.
+pub const RAIL_BUTTON: f32 = 40.0;
+pub const RAIL_ICON: f32 = 20.0;
+/// The panel with the camera, the profile and the page in view.
+pub const PANEL_WIDTH: f32 = 320.0;
+/// The narrowest the video may be beside the panel; below it goes above it.
 pub const MIN_VIDEO_WIDTH: f32 = 320.0;
-/// Width given to the video when the preview is turned on.
-pub const PREVIEW_WIDTH: f32 = 860.0;
+/// Width the video is given in a new window.
+pub const VIDEO_WIDTH: f32 = 824.0;
+/// What is behind the video, and in its place while the camera is off.
+pub const VIDEO_BACKGROUND: Color32 = Color32::from_gray(14);
 
 pub fn apply(ctx: &egui::Context) {
     for theme in [Theme::Light, Theme::Dark] {

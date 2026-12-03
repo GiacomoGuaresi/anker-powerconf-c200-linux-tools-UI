@@ -1,21 +1,26 @@
-//! The rows of the camera controls.
+//! A page of camera controls and its rows.
 
 use super::*;
 
+/// Whether a reset may write the factory value of a control.
+fn resettable(control: &Control) -> bool {
+    // Automatic exposure cannot be written, and the manual values are refused
+    // while their automatic mode, the factory default, is on.
+    control.available
+        && control.default.is_some()
+        && control.name != "auto_exposure"
+        && !layout::is_manual_only(&control.name)
+}
+
 impl App {
-    pub(super) fn reset_all(&mut self, dump: &Dump) {
-        // Automatic modes go first: their manual counterparts are skipped
-        // because the camera refuses them while the automatic mode is on.
-        let resettable = |control: &&Control| {
-            control.available
-                && control.default.is_some()
-                && control.name != "auto_exposure"
-                && !layout::is_manual_only(&control.name)
-        };
+    /// Puts the controls back to their factory values: those of one page, or all.
+    pub(super) fn reset(&mut self, dump: &Dump, page: Option<&layout::Page>) {
+        // Automatic modes go first, so what depends on them follows.
         let (switches, others): (Vec<_>, Vec<_>) = dump
             .controls
             .iter()
-            .filter(resettable)
+            .filter(|control| resettable(control))
+            .filter(|control| page.is_none_or(|page| page.holds(&control.name)))
             .partition(|control| control.kind == ControlType::Bool);
 
         for control in switches.into_iter().chain(others) {
@@ -27,130 +32,75 @@ impl App {
         }
     }
 
-    /// What a closed section says about its settings.
-    pub(super) fn summary(&self, section: &layout::Section, dump: &Dump) -> String {
-        let control = |name: &str| dump.control(name).filter(|control| control.available);
-        let value = |name: &str| control(name).map(|control| self.shown_value(control));
-        let text =
-            |name: &str| control(name).map(|control| layout::describe(control, self.shown_value(control)));
-        let automatic_or = |automatic: bool, manual: Option<String>| {
-            if automatic {
-                "Auto".to_owned()
-            } else {
-                manual.unwrap_or_else(|| "Manual".to_owned())
-            }
-        };
-
-        match section.title {
-            "Framing" => [text("fov"), text("zoom_absolute")]
-                .into_iter()
-                .flatten()
-                .collect::<Vec<_>>()
-                .join(" · "),
-            "Exposure" => automatic_or(
-                value("auto_exposure") != Some(MANUAL_EXPOSURE),
-                text("exposure_time_absolute"),
-            ),
-            "White balance" => automatic_or(
-                value("white_balance_automatic") != Some(0),
-                text("white_balance_temperature"),
-            ),
-            "Focus" => automatic_or(value("focus_automatic_continuous") != Some(0), None),
-            "Flicker" => text("power_line_frequency").unwrap_or_default(),
-            _ => {
-                let changed = section
-                    .controls
-                    .iter()
-                    .filter_map(|name| control(name))
-                    .filter(|control| {
-                        control
-                            .default
-                            .is_some_and(|default| self.shown_value(control) != default)
-                    })
-                    .count();
-                match changed {
-                    0 => "Default".to_owned(),
-                    count => format!("{count} changed"),
-                }
-            }
-        }
+    /// Whether a reset of the page would change anything.
+    fn page_changed(&self, dump: &Dump, page: &layout::Page) -> bool {
+        dump.controls
+            .iter()
+            .filter(|control| resettable(control) && page.holds(&control.name))
+            .any(|control| control.default != Some(self.shown_value(control)))
     }
 
-    pub(super) fn sections(&mut self, ui: &mut Ui, dump: &Dump) {
-        let available = |name: &str| dump.control(name).is_some_and(|control| control.available);
-
-        for section in layout::SECTIONS {
-            let shown = section.controls.iter().any(|&name| match name {
-                "pan_tilt" => available("pan_absolute") && available("tilt_absolute"),
-                name => available(name),
-            });
-            if !shown {
-                continue;
-            }
-
-            // The header is drawn here, not by egui, so it can show the summary
-            // and so a click on the title opens and closes the section.
-            let id = ui.make_persistent_id(section.title);
-            let mut state =
-                egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, true);
-            let header = ui.horizontal(|ui| {
-                state.show_toggle_button(ui, egui::collapsing_header::paint_default_icon);
-                let title = egui::Label::new(RichText::new(section.title).strong())
-                    .selectable(false)
-                    .sense(egui::Sense::click());
-                let clicked = ui.add(title).clicked();
-                if !state.is_open() {
-                    ui.weak(self.summary(section, dump));
+    pub(super) fn page(&mut self, ui: &mut Ui, dump: &Dump, page: &layout::Page) {
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(page.title).strong().size(theme::TITLE_SIZE));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let reset = ui.add_enabled(self.page_changed(dump, page), egui::Button::new("Reset"));
+                if reset
+                    .on_hover_text("Put the controls of this page back to their factory values")
+                    .clicked()
+                {
+                    self.reset(dump, Some(page));
                 }
-                clicked
             });
-            if header.inner {
-                state.toggle(ui);
-            }
-            state.show_body_indented(&header.response, ui, |ui| {
-                for &name in section.controls {
+        });
+
+        let available = |name: &str| dump.control(name).is_some_and(|control| control.available);
+        egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+            let mut first = true;
+            for group in page.groups {
+                let shown = group.controls.iter().any(|&name| match name {
+                    "pan_tilt" => available("pan_absolute") && available("tilt_absolute"),
+                    name => available(name),
+                });
+                if !shown {
+                    continue;
+                }
+                if !first {
+                    ui.separator();
+                }
+                first = false;
+
+                if let Some(title) = group.title {
+                    ui.label(RichText::new(title).weak().small());
+                }
+                for &name in group.controls {
                     if name == "pan_tilt" {
                         self.pan_tilt_row(ui, dump);
                     } else if let Some(control) = dump.control(name).filter(|control| control.available) {
                         self.control_row(ui, control);
                     }
                 }
-                ui.add_space(4.0);
-            });
-        }
+            }
+        });
     }
 
-    pub(super) fn control_row(&mut self, ui: &mut Ui, control: &Control) {
+    fn control_row(&mut self, ui: &mut Ui, control: &Control) {
         let enabled = !control.inactive;
-        let row = ui.horizontal(|ui| {
-            row_label(ui, &control.name);
-            ui.add_enabled_ui(enabled, |ui| {
-                // The widgets share one width so the reset buttons form a column.
-                let size = egui::vec2(theme::CONTROL_WIDTH, ui.spacing().interact_size.y);
-                ui.allocate_ui_with_layout(size, Layout::left_to_right(Align::Center), |ui| {
-                    ui.set_min_width(theme::CONTROL_WIDTH);
-                    match control.name.as_str() {
-                        "auto_exposure" => self.manual_exposure(ui, control),
-                        "anti_flicker" => self.anti_flicker(ui, control),
-                        _ => match control.kind {
-                            ControlType::Bool => self.switch(ui, control),
-                            ControlType::Int => self.slider(ui, control),
-                            ControlType::Choice => self.choice(ui, control),
-                        },
-                    }
-                });
-                self.reset_button(ui, control);
-            });
+        let row = ui.add_enabled_ui(enabled, |ui| match (control.name.as_str(), control.kind) {
+            ("auto_exposure", _) => self.manual_exposure(ui, control),
+            ("anti_flicker", _) => self.anti_flicker(ui, control),
+            (_, ControlType::Bool) => self.switch(ui, control),
+            (_, ControlType::Int) => self.slider(ui, control),
+            (_, ControlType::Choice) => self.choice(ui, control),
         });
 
         if !enabled {
             row.response.on_hover_text(layout::inactive_hint(&control.name));
         } else if layout::needs_streaming(&control.name) && !self.preview_on {
             // With the video on the camera is in use, and the control just works.
-            ui.horizontal(|ui| {
-                ui.add_space(theme::LABEL_WIDTH + ui.spacing().item_spacing.x);
+            ui.horizontal_wrapped(|ui| {
                 ui.label(RichText::new("Works while the camera is in use.").weak().small());
-                if ui.link(RichText::new("Turn on preview").small()).clicked() {
+                if ui.link(RichText::new("Turn on the camera").small()).clicked() {
                     self.toggle_preview(ui.ctx());
                 }
             });
@@ -158,44 +108,57 @@ impl App {
     }
 
     /// Puts a control back to its factory value, where the camera tells it.
-    pub(super) fn reset_button(&mut self, ui: &mut Ui, control: &Control) {
-        // Automatic exposure is the default, and the one value that cannot be written.
-        let Some(default) = control.default.filter(|_| control.name != "auto_exposure") else {
+    fn reset_button(&mut self, ui: &mut Ui, control: &Control) {
+        let Some(default) = control.default else {
             return;
         };
         let current = self.shown_value(control);
-        let reset = ui.add_enabled(current != default, egui::Button::new("↩").frame(false));
+        let reset = ui.add_enabled(current != default, widgets::icon_button(icons::RESET));
         let hint = format!("Reset to {}", layout::describe(control, default));
         if reset.on_hover_text(hint).clicked() {
             self.set(control, default);
         }
     }
 
-    pub(super) fn anti_flicker(&mut self, ui: &mut Ui, control: &Control) {
+    fn anti_flicker(&mut self, ui: &mut Ui, control: &Control) {
         const FREQUENCIES: [i32; 2] = [50, 60];
         let current = self.shown_value(control);
         let selected = FREQUENCIES.iter().position(|&frequency| frequency == current);
 
-        let labels = FREQUENCIES.map(|frequency| format!("{frequency} Hz"));
-        if let Some(index) = widgets::segmented(ui, &labels, selected) {
-            if selected != Some(index) {
-                self.set(control, FREQUENCIES[index]);
+        ui.label(layout::label(&control.name));
+        ui.horizontal(|ui| {
+            let labels = FREQUENCIES.map(|frequency| format!("{frequency} Hz"));
+            if let Some(index) = widgets::segmented(ui, &labels, selected) {
+                if selected != Some(index) {
+                    self.set(control, FREQUENCIES[index]);
+                }
             }
-        }
-        if selected.is_none() {
-            ui.weak("not set here yet")
-                .on_hover_text("The camera cannot tell which one it uses. Choose one to set it.");
-        }
+            if selected.is_none() {
+                ui.weak("not set here yet")
+                    .on_hover_text("The camera cannot tell which one it uses. Choose one to set it.");
+            }
+        });
     }
 
-    pub(super) fn switch(&mut self, ui: &mut Ui, control: &Control) {
+    /// The name on the left and the switch against the right edge.
+    fn switch_row(ui: &mut Ui, name: &str, on: &mut bool) -> egui::Response {
+        ui.horizontal(|ui| {
+            ui.label(layout::label(name));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| widgets::toggle(ui, on))
+                .inner
+        })
+        .inner
+    }
+
+    fn switch(&mut self, ui: &mut Ui, control: &Control) {
         let mut on = self.shown_value(control) != 0;
-        if widgets::toggle(ui, &mut on).changed() {
+        if Self::switch_row(ui, &control.name, &mut on).changed() {
             self.set(control, i32::from(on));
         }
     }
 
-    pub(super) fn slider(&mut self, ui: &mut Ui, control: &Control) {
+    /// The name and the value on one line, the slider across the next.
+    fn slider(&mut self, ui: &mut Ui, control: &Control) {
         let (Some(min), Some(max)) = (control.min, control.max) else {
             return;
         };
@@ -203,17 +166,26 @@ impl App {
         let current = self.shown_value(control);
         let mut value = current;
 
+        ui.horizontal(|ui| {
+            ui.label(layout::label(&control.name));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.add(
+                    egui::DragValue::new(&mut value)
+                        .range(min..=max)
+                        .speed(f64::from(step))
+                        .custom_formatter(|number, _| {
+                            layout::format_value(&control.name, number.round() as i32)
+                        })
+                        .custom_parser(|text| layout::parse_value(&control.name, text)),
+                );
+                self.reset_button(ui, control);
+            });
+        });
+        ui.spacing_mut().slider_width = ui.available_width();
         ui.add(
             egui::Slider::new(&mut value, min..=max)
                 .step_by(f64::from(step))
                 .show_value(false),
-        );
-        ui.add(
-            egui::DragValue::new(&mut value)
-                .range(min..=max)
-                .speed(f64::from(step))
-                .custom_formatter(|number, _| layout::format_value(&control.name, number.round() as i32))
-                .custom_parser(|text| layout::parse_value(&control.name, text)),
         );
 
         if value != current {
@@ -222,7 +194,8 @@ impl App {
     }
 
     /// A few choices sit side by side; a long list goes in a menu.
-    pub(super) fn choice(&mut self, ui: &mut Ui, control: &Control) {
+    fn choice(&mut self, ui: &mut Ui, control: &Control) {
+        ui.label(layout::label(&control.name));
         if control.choices.len() > 4 {
             self.combo(ui, control);
             return;
@@ -235,16 +208,20 @@ impl App {
             .map(|choice| layout::choice_label(&control.name, choice))
             .collect();
 
-        if let Some(index) = widgets::segmented(ui, &labels, selected) {
-            if selected != Some(index) {
-                self.set(control, control.choices[index].value);
+        // On a row of its own, so the track is only as wide as its choices.
+        ui.horizontal(|ui| {
+            if let Some(index) = widgets::segmented(ui, &labels, selected) {
+                if selected != Some(index) {
+                    self.set(control, control.choices[index].value);
+                }
             }
-        }
+        });
     }
 
-    pub(super) fn combo(&mut self, ui: &mut Ui, control: &Control) {
+    fn combo(&mut self, ui: &mut Ui, control: &Control) {
         let current = self.shown_value(control);
         egui::ComboBox::from_id_salt(&control.name)
+            .width(ui.available_width())
             .selected_text(layout::describe(control, current))
             .show_ui(ui, |ui| {
                 for choice in &control.choices {
@@ -260,21 +237,25 @@ impl App {
 
     /// The C200 can be switched to manual exposure but not back: only
     /// reconnecting it restores automatic exposure.
-    pub(super) fn manual_exposure(&mut self, ui: &mut Ui, control: &Control) {
+    fn manual_exposure(&mut self, ui: &mut Ui, control: &Control) {
         let manual = self.shown_value(control) == MANUAL_EXPOSURE;
         let mut on = manual;
 
         ui.add_enabled_ui(!manual, |ui| {
-            if widgets::toggle(ui, &mut on).changed() && on {
+            if Self::switch_row(ui, &control.name, &mut on).changed() && on {
                 self.confirm = Confirm::ManualExposure;
             }
         });
         if manual {
-            ui.weak("Reconnect the camera for automatic");
+            ui.label(
+                RichText::new("Reconnect the camera to go back to automatic.")
+                    .weak()
+                    .small(),
+            );
         }
     }
 
-    pub(super) fn pan_tilt_row(&mut self, ui: &mut Ui, dump: &Dump) {
+    fn pan_tilt_row(&mut self, ui: &mut Ui, dump: &Dump) {
         let available = |name| dump.control(name).filter(|control: &&Control| control.available);
         let (Some(pan), Some(tilt)) = (available("pan_absolute"), available("tilt_absolute")) else {
             return;
@@ -300,25 +281,26 @@ impl App {
             .control("zoom_absolute")
             .is_none_or(|zoom| zoom.min.is_none_or(|min| self.shown_value(zoom) > min));
 
-        let row = ui.horizontal(|ui| {
-            row_label(ui, "pan_tilt");
-            ui.add_enabled_ui(zoomed, |ui| {
-                ui.vertical(|ui| {
-                    if let Some((new_pan, new_tilt)) = widgets::pan_tilt_pad(ui, pan_axis, tilt_axis) {
-                        if new_pan != pan_axis.value {
-                            self.set(pan, new_pan);
-                        }
-                        if new_tilt != tilt_axis.value {
-                            self.set(tilt, new_tilt);
-                        }
-                    }
-
+        let row = ui.add_enabled_ui(zoomed, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(layout::label("pan_tilt"));
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     let centred = pan_axis.value == 0 && tilt_axis.value == 0;
                     if ui.add_enabled(!centred, egui::Button::new("Center")).clicked() {
                         self.set(pan, 0);
                         self.set(tilt, 0);
                     }
                 });
+            });
+            ui.vertical_centered(|ui| {
+                if let Some((new_pan, new_tilt)) = widgets::pan_tilt_pad(ui, pan_axis, tilt_axis) {
+                    if new_pan != pan_axis.value {
+                        self.set(pan, new_pan);
+                    }
+                    if new_tilt != tilt_axis.value {
+                        self.set(tilt, new_tilt);
+                    }
+                }
             });
         });
 
@@ -327,6 +309,7 @@ impl App {
         }
     }
 
+    /// The questions asked before something that is not easily undone.
     pub(super) fn dialogs(&mut self, ui: &mut Ui, dump: &Dump) {
         let (title, body, action) = match self.confirm {
             Confirm::None => return,
@@ -356,22 +339,10 @@ impl App {
                         self.set(control, MANUAL_EXPOSURE);
                     }
                 }
-                Confirm::ResetAll => self.reset_all(dump),
+                Confirm::ResetAll => self.reset(dump, None),
                 Confirm::None => {}
             }
         }
         self.confirm = Confirm::None;
     }
-}
-
-fn row_label(ui: &mut Ui, name: &str) {
-    let height = ui.spacing().interact_size.y;
-    ui.allocate_ui_with_layout(
-        egui::vec2(theme::LABEL_WIDTH, height),
-        Layout::left_to_right(Align::Center),
-        |ui| {
-            ui.set_min_width(theme::LABEL_WIDTH);
-            ui.label(layout::label(name));
-        },
-    );
 }

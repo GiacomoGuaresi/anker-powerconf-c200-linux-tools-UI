@@ -78,6 +78,43 @@ pub fn segmented(ui: &mut Ui, labels: &[impl AsRef<str>], selected: Option<usize
     clicked
 }
 
+/// A square button of the rail, showing only an icon. `name` says what it is
+/// to who cannot see it.
+pub fn rail_button(ui: &mut Ui, icon: char, name: &str, selected: bool) -> Response {
+    let (rect, response) =
+        ui.allocate_exact_size(vec2(theme::RAIL_BUTTON, theme::RAIL_BUTTON), Sense::click());
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), selected, name));
+
+    if ui.is_rect_visible(rect) {
+        let visuals = ui.visuals();
+        let (fill, colour) = if selected {
+            (theme::ACCENT.gamma_multiply(0.18), theme::ACCENT)
+        } else if response.hovered() || response.has_focus() {
+            (visuals.widgets.hovered.weak_bg_fill, visuals.strong_text_color())
+        } else {
+            (Color32::TRANSPARENT, visuals.text_color())
+        };
+        ui.painter().rect_filled(rect, 8.0, fill);
+        if response.has_focus() {
+            let ring = Stroke::new(1.5, theme::ACCENT);
+            ui.painter().rect_stroke(rect, 8.0, ring, StrokeKind::Inside);
+        }
+        ui.painter().text(
+            rect.center(),
+            egui::Align2::CENTER_CENTER,
+            icon,
+            egui::FontId::proportional(theme::RAIL_ICON),
+            colour,
+        );
+    }
+    response
+}
+
+/// A small button without a frame, showing only an icon.
+pub fn icon_button<'a>(icon: char) -> egui::Button<'a> {
+    egui::Button::new(RichText::new(icon).size(15.0)).frame(false)
+}
+
 /// The button for what a dialog is about.
 pub fn primary_button<'a>(text: &str) -> egui::Button<'a> {
     egui::Button::new(RichText::new(text).color(Color32::WHITE)).fill(theme::ACCENT)
@@ -159,10 +196,13 @@ impl Axis {
     }
 }
 
+/// The widest the pan/tilt pad gets.
+const PAD_WIDTH: f32 = 220.0;
+
 /// A rectangle with a draggable dot: horizontal position is pan, vertical is
 /// tilt. Returns the new values while the dot is being moved.
 pub fn pan_tilt_pad(ui: &mut Ui, pan: Axis, tilt: Axis) -> Option<(i32, i32)> {
-    let width = ui.spacing().slider_width + 60.0;
+    let width = ui.available_width().min(PAD_WIDTH);
     let (rect, response) = ui.allocate_exact_size(vec2(width, width * 9.0 / 16.0), Sense::click_and_drag());
     let enabled = ui.is_enabled();
     let visuals = ui.visuals();

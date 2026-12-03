@@ -1,42 +1,83 @@
 //! How the camera controls are named, grouped and worded in the window.
 
 use crate::backend::{Choice, Control, ControlType};
+use crate::icons;
 
-pub struct Section {
-    pub title: &'static str,
+/// Controls shown together, under a title when they need one.
+pub struct Group {
+    pub title: Option<&'static str>,
     pub controls: &'static [&'static str],
 }
 
-pub const SECTIONS: &[Section] = &[
-    Section {
+/// What the window shows at a time: one entry of the rail.
+pub struct Page {
+    pub title: &'static str,
+    pub icon: char,
+    pub groups: &'static [Group],
+}
+
+impl Page {
+    /// Whether the camera control `name` is set on this page.
+    pub fn holds(&self, name: &str) -> bool {
+        // The pad stands for the two controls it moves.
+        let shown_as = match name {
+            "pan_absolute" | "tilt_absolute" => "pan_tilt",
+            name => name,
+        };
+        self.groups.iter().any(|group| group.controls.contains(&shown_as))
+    }
+}
+
+pub const PAGES: &[Page] = &[
+    Page {
         title: "Framing",
-        controls: &[
-            "fov",
-            "zoom_absolute",
-            "pan_tilt",
-            "horizontal_flip",
-            "vertical_screen",
+        icon: icons::FRAMING,
+        groups: &[
+            Group {
+                title: None,
+                controls: &["fov", "zoom_absolute", "pan_tilt"],
+            },
+            Group {
+                title: Some("Orientation"),
+                controls: &["horizontal_flip", "vertical_screen"],
+            },
+            Group {
+                title: Some("Focus"),
+                controls: &["focus_automatic_continuous", "focus_absolute"],
+            },
         ],
     },
-    Section {
+    Page {
         title: "Image",
-        controls: &["brightness", "contrast", "saturation", "sharpness", "hdr"],
+        icon: icons::IMAGE,
+        groups: &[
+            Group {
+                title: None,
+                controls: &["brightness", "contrast", "saturation", "sharpness"],
+            },
+            Group {
+                title: Some("Dynamic range"),
+                controls: &["hdr"],
+            },
+        ],
     },
-    Section {
-        title: "Exposure",
-        controls: &["auto_exposure", "exposure_time_absolute"],
-    },
-    Section {
-        title: "White balance",
-        controls: &["white_balance_automatic", "white_balance_temperature"],
-    },
-    Section {
-        title: "Focus",
-        controls: &["focus_automatic_continuous", "focus_absolute"],
-    },
-    Section {
-        title: "Flicker",
-        controls: &["power_line_frequency", "anti_flicker"],
+    Page {
+        title: "Light",
+        icon: icons::LIGHT,
+        groups: &[
+            Group {
+                title: Some("Exposure"),
+                controls: &["auto_exposure", "exposure_time_absolute"],
+            },
+            Group {
+                title: Some("White balance"),
+                controls: &["white_balance_automatic", "white_balance_temperature"],
+            },
+            Group {
+                title: Some("Flicker"),
+                controls: &["power_line_frequency", "anti_flicker"],
+            },
+        ],
     },
 ];
 
@@ -181,6 +222,22 @@ mod tests {
         assert_eq!(parse_value("zoom_absolute", "2,5×"), Some(250.0));
         assert_eq!(parse_value("brightness", " 42 "), Some(42.0));
         assert_eq!(parse_value("brightness", "many"), None);
+    }
+
+    #[test]
+    fn every_control_is_on_one_page() {
+        let mut seen = std::collections::HashSet::new();
+        for control in PAGES
+            .iter()
+            .flat_map(|page| page.groups)
+            .flat_map(|group| group.controls)
+        {
+            assert!(seen.insert(control), "{control} is shown twice");
+            assert_ne!(label(control), *control, "{control} has no name");
+        }
+        assert!(PAGES[0].holds("pan_absolute"));
+        assert!(PAGES[0].holds("zoom_absolute"));
+        assert!(!PAGES[1].holds("tilt_absolute"));
     }
 
     #[test]

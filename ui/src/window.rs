@@ -10,40 +10,42 @@ use serde::{Deserialize, Serialize};
 
 use crate::{settings, theme};
 
-pub const MIN_SIZE: [f32; 2] = [theme::PANEL_WIDTH, 320.0];
+/// The rail and the panel, without the video.
+const COMPACT_WIDTH: f32 = theme::RAIL_WIDTH + theme::PANEL_WIDTH;
+pub const MIN_SIZE: [f32; 2] = [COMPACT_WIDTH, 420.0];
 const MAX_SIZE: f32 = 10_000.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Geometry {
     pub height: f32,
-    /// The width while the video is hidden.
+    /// The width without the video area.
     pub width: f32,
-    /// The width while the video is shown.
-    pub preview_width: f32,
-    /// Whether the video was shown.
+    /// The width with the video area.
+    #[serde(alias = "preview_width")]
+    pub wide_width: f32,
+    /// Whether the camera was sending video.
     pub preview: bool,
+    /// Whether the video area was hidden.
+    pub compact: bool,
 }
 
 impl Default for Geometry {
     fn default() -> Self {
         Self {
-            height: 760.0,
-            width: theme::PANEL_WIDTH,
-            preview_width: theme::PANEL_WIDTH + theme::PREVIEW_WIDTH,
+            height: 700.0,
+            width: COMPACT_WIDTH,
+            wide_width: COMPACT_WIDTH + theme::VIDEO_WIDTH,
             preview: false,
+            compact: false,
         }
     }
 }
 
 impl Geometry {
-    /// The window size for the current state of the preview.
+    /// The window size with or without the video area.
     pub fn size(&self) -> [f32; 2] {
-        let width = if self.preview {
-            self.preview_width
-        } else {
-            self.width
-        };
+        let width = if self.compact { self.width } else { self.wide_width };
         [width, self.height]
     }
 
@@ -60,12 +62,14 @@ impl Geometry {
         Self {
             height: within(self.height, MIN_SIZE[1], fallback.height),
             width: within(self.width, MIN_SIZE[0], fallback.width),
-            preview_width: within(
-                self.preview_width,
+            wide_width: within(
+                self.wide_width,
                 MIN_SIZE[0] + theme::MIN_VIDEO_WIDTH,
-                fallback.preview_width,
+                fallback.wide_width,
             ),
-            preview: self.preview,
+            // Without its area the video is off.
+            preview: self.preview && !self.compact,
+            compact: self.compact,
         }
     }
 }
@@ -97,22 +101,23 @@ mod tests {
     use super::*;
 
     #[test]
-    fn picks_the_width_for_the_preview() {
+    fn picks_the_width_for_the_video() {
         let mut geometry = Geometry {
             height: 700.0,
             width: 500.0,
-            preview_width: 1400.0,
+            wide_width: 1400.0,
             preview: false,
+            compact: true,
         };
         assert_eq!(geometry.size(), [500.0, 700.0]);
-        geometry.preview = true;
+        geometry.compact = false;
         assert_eq!(geometry.size(), [1400.0, 700.0]);
     }
 
     #[test]
     fn replaces_impossible_sizes() {
         let damaged: Geometry =
-            serde_json::from_str(r#"{"height":-5,"width":1e9,"preview_width":100,"preview":true}"#).unwrap();
+            serde_json::from_str(r#"{"height":-5,"width":1e9,"wide_width":100,"preview":true}"#).unwrap();
         let expected = Geometry {
             preview: true,
             ..Geometry::default()
@@ -121,6 +126,22 @@ mod tests {
 
         let partial: Geometry = serde_json::from_str(r#"{"height":900}"#).unwrap();
         assert_eq!(partial.checked().height, 900.0);
-        assert_eq!(partial.checked().width, theme::PANEL_WIDTH);
+        assert_eq!(partial.checked().width, COMPACT_WIDTH);
+    }
+
+    #[test]
+    fn reads_the_file_of_an_older_version() {
+        let old: Geometry =
+            serde_json::from_str(r#"{"height":760,"width":440,"preview_width":1300,"preview":true}"#)
+                .unwrap();
+        let geometry = old.checked();
+        assert_eq!(geometry.size(), [1300.0, 760.0]);
+        assert!(geometry.preview && !geometry.compact);
+    }
+
+    #[test]
+    fn keeps_the_camera_off_without_the_video_area() {
+        let hidden: Geometry = serde_json::from_str(r#"{"preview":true,"compact":true}"#).unwrap();
+        assert!(!hidden.checked().preview);
     }
 }
