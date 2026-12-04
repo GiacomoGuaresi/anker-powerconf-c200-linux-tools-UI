@@ -1,6 +1,6 @@
 [package]
 name = "anker-c200-ui"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 license = "MIT"
 description = "Graphical controls for the Anker PowerConf C200 webcam on Linux"
