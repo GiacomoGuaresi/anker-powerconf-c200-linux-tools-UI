@@ -3,12 +3,14 @@ mod backend;
 mod capture;
 mod daemon;
 mod flatpak;
+mod icons;
 mod layout;
 mod preview;
 mod profiles;
 mod settings;
 mod theme;
 mod widgets;
+mod window;
 
 use std::path::PathBuf;
 
@@ -17,13 +19,14 @@ use eframe::egui;
 fn main() -> eframe::Result {
     // `--screenshot <file>` saves a picture of the window and exits;
     // `--preview` starts with the video shown; `--profile <name>` applies a
-    // profile at start; `--apply <name>` applies it without opening a window;
+    // profile at start; `--page <title>` opens on that page; `--apply <name>` applies it without opening a window;
     // `--hidden` starts in the tray only. `--window` is used internally by the
     // tray process to open the window itself.
     let mut arguments = std::env::args().skip(1);
     let mut screenshot = None;
     let mut preview = false;
     let mut profile = None;
+    let mut page = None;
     let mut device = None;
     let mut apply = None;
     let mut start_at_login = None;
@@ -34,6 +37,7 @@ fn main() -> eframe::Result {
             "--screenshot" => screenshot = arguments.next().map(PathBuf::from),
             "--preview" => preview = true,
             "--profile" => profile = arguments.next(),
+            "--page" => page = arguments.next(),
             "--apply" => apply = arguments.next(),
             "--start-at-login" => start_at_login = arguments.next(),
             "--device" => device = arguments.next(),
@@ -60,8 +64,22 @@ fn main() -> eframe::Result {
         if let Some(name) = profile {
             passed.extend(["--profile".to_owned(), name]);
         }
+        if let Some(title) = page {
+            passed.extend(["--page".to_owned(), title]);
+        }
         daemon::run(&passed, hidden);
         return Ok(());
+    }
+
+    // A picture of the window always shows it at the same size.
+    let mut geometry = if screenshot.is_some() {
+        window::Geometry::default()
+    } else {
+        window::load()
+    };
+    if preview {
+        geometry.preview = true;
+        geometry.compact = false;
     }
 
     let options = eframe::NativeOptions {
@@ -69,9 +87,9 @@ fn main() -> eframe::Result {
             .with_title("Anker PowerConf C200")
             // The id ties the window to its desktop entry, which Flatpak renames.
             .with_app_id(flatpak::app_id().unwrap_or_else(|| "anker-c200-ui".to_owned()))
-            .with_inner_size([app::window_width(preview), 760.0])
-            .with_min_inner_size([400.0, 320.0]),
-        // The width follows the preview switch, so it is not remembered.
+            .with_inner_size(geometry.size())
+            .with_min_inner_size(window::MIN_SIZE),
+        // The window keeps its own record: one width with the video area, one without.
         persist_window: false,
         ..Default::default()
     };
@@ -79,7 +97,15 @@ fn main() -> eframe::Result {
     eframe::run_native(
         "anker-c200-ui",
         options,
-        Box::new(move |cc| Ok(Box::new(app::App::new(cc, screenshot, preview, profile)))),
+        Box::new(move |cc| {
+            Ok(Box::new(app::App::new(
+                cc,
+                screenshot,
+                geometry,
+                profile,
+                page.as_deref(),
+            )))
+        }),
     )
 }
 

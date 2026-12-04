@@ -5,6 +5,7 @@
 //! own process means closing it frees everything it used, and it sidesteps
 //! Wayland compositors that cannot hide a window.
 
+use std::collections::HashMap;
 use std::io::Write as _;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
@@ -34,6 +35,8 @@ struct Tray {
     profiles: Vec<String>,
     active: Option<String>,
     camera: bool,
+    /// The field of view the camera reports, to mark it in the menu.
+    fov: Option<i32>,
 }
 
 impl Tray {
@@ -95,8 +98,9 @@ impl ksni::Tray for Tray {
         let fields_of_view = FOV_PRESETS
             .iter()
             .map(|&(label, value)| {
-                StandardItem {
+                CheckmarkItem {
                     label: label.into(),
+                    checked: self.fov == Some(value),
                     activate: Box::new(move |tray: &mut Self| tray.send(Message::SetFov(value))),
                     ..Default::default()
                 }
@@ -136,6 +140,38 @@ impl ksni::Tray for Tray {
             .into(),
         ]
     }
+}
+
+/// Tells the user about something that went wrong while no window is open
+/// to show it. Without a notification service the text only reaches stderr.
+fn notify(summary: &str, body: &str) {
+    eprintln!("{summary}: {body}");
+    if let Err(error) = send_notification(summary, body) {
+        eprintln!("cannot show a notification: {error}");
+    }
+}
+
+fn send_notification(summary: &str, body: &str) -> zbus::Result<()> {
+    let hints: HashMap<&str, zbus::zvariant::Value> = HashMap::new();
+    let actions: [&str; 0] = [];
+    zbus::blocking::Connection::session()?.call_method(
+        Some("org.freedesktop.Notifications"),
+        "/org/freedesktop/Notifications",
+        Some("org.freedesktop.Notifications"),
+        "Notify",
+        // Application, replaced notification, icon, title, text, actions, hints, timeout.
+        &(
+            "Anker PowerConf C200",
+            0u32,
+            "camera-web",
+            summary,
+            body,
+            &actions[..],
+            hints,
+            -1i32,
+        ),
+    )?;
+    Ok(())
 }
 
 fn socket_path() -> PathBuf {
@@ -183,7 +219,7 @@ impl Window {
                     let _ = messages.send(Message::WindowClosed);
                 });
             }
-            Err(error) => eprintln!("cannot open the window: {error}"),
+            Err(error) => notify("The window cannot be opened", &error.to_string()),
         }
     }
 
@@ -202,17 +238,27 @@ fn restore_profile() {
         return;
     };
     std::thread::sleep(SETTLE);
-    if let Err(error) = apply_profile(&name) {
-        eprintln!("{error}");
-    }
+    let _ = apply_profile(&name);
 }
 
-fn apply_profile(name: &str) -> Result<(), String> {
-    let profile = profiles::load(&profiles::directory(), name)?;
-    for label in backend::apply_profile(&profile, None)? {
-        eprintln!("profile “{name}”: skipped {label}");
+/// Applies a profile and reports what went wrong; `Err` means nothing was applied.
+fn apply_profile(name: &str) -> Result<(), ()> {
+    let applied = profiles::load(&profiles::directory(), name)
+        .and_then(|profile| backend::apply_profile(&profile, None));
+    match applied {
+        Ok(skipped) if skipped.is_empty() => Ok(()),
+        Ok(skipped) => {
+            notify(
+                &format!("Profile “{name}” applied in part"),
+                &format!("Not set: {}", skipped.join(", ")),
+            );
+            Ok(())
+        }
+        Err(error) => {
+            notify(&format!("Profile “{name}” could not be applied"), &error);
+            Err(())
+        }
     }
-    Ok(())
 }
 
 /// Runs until the user quits. `window_arguments` are passed to the first
@@ -243,12 +289,14 @@ pub fn run(window_arguments: &[String], hidden: bool) {
         Err(error) => eprintln!("cannot listen on {}: {error}", socket.display()),
     }
 
-    let mut camera = backend::first_camera().is_some();
+    let device = backend::first_camera();
+    let mut camera = device.is_some();
     let tray = Tray {
         messages: messages.clone(),
         profiles: profiles::list(&profiles::directory()),
         active: settings::load().active_profile,
         camera,
+        fov: device.and_then(|device| backend::read_now(&device, "fov")),
     };
     // Without a tray host there is no icon to come back from, so the process
     // then lives only as long as its window.
@@ -280,26 +328,26 @@ pub fn run(window_arguments: &[String], hidden: bool) {
                     break;
                 }
             }
-            Ok(Message::ApplyProfile(name)) => match apply_profile(&name) {
-                Ok(()) => {
+            Ok(Message::ApplyProfile(name)) => {
+                if apply_profile(&name).is_ok() {
                     let mut settings = settings::load();
                     settings.active_profile = Some(name);
                     if let Err(error) = settings::save(&settings) {
-                        eprintln!("{error}");
+                        notify("The profile in use could not be remembered", &error);
                     }
                 }
-                Err(error) => eprintln!("{error}"),
-            },
+            }
             Ok(Message::SetFov(value)) => {
                 if let Err(error) = backend::write_now("fov", value) {
-                    eprintln!("{error}");
+                    notify("The field of view could not be changed", &error);
                 }
             }
             Ok(Message::Quit) | Err(RecvTimeoutError::Disconnected) => break,
             Err(RecvTimeoutError::Timeout) => {}
         }
 
-        let present = backend::first_camera().is_some();
+        let device = backend::first_camera();
+        let present = device.is_some();
         if present && !camera {
             restore_profile();
         }
@@ -308,12 +356,12 @@ pub fn run(window_arguments: &[String], hidden: bool) {
         if let Some(tray) = &tray {
             let profiles = profiles::list(&profiles::directory());
             let active = settings::load().active_profile;
+            let fov = device.and_then(|device| backend::read_now(&device, "fov"));
             tray.update(|tray| {
-                if tray.profiles != profiles || tray.active != active || tray.camera != camera {
-                    tray.profiles = profiles;
-                    tray.active = active;
-                    tray.camera = camera;
-                }
+                tray.profiles = profiles;
+                tray.active = active;
+                tray.camera = camera;
+                tray.fov = fov;
             });
         }
     }
@@ -323,4 +371,13 @@ pub fn run(window_arguments: &[String], hidden: bool) {
         tray.shutdown().wait();
     }
     let _ = std::fs::remove_file(&socket);
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    #[ignore = "shows a notification on the desktop"]
+    fn the_desktop_accepts_a_notification() {
+        super::send_notification("Profile “Test” could not be applied", "no camera connected").unwrap();
+    }
 }

@@ -105,9 +105,10 @@ pub fn rename(directory: &Path, old: &str, new: &str) -> Result<(), String> {
 
 /// The controls a profile stores: the ones the window shows.
 fn stored_names() -> impl Iterator<Item = &'static str> {
-    layout::SECTIONS
+    layout::PAGES
         .iter()
-        .flat_map(|section| section.controls.iter().copied())
+        .flat_map(|page| page.groups)
+        .flat_map(|group| group.controls.iter().copied())
         .flat_map(|name| match name {
             "pan_tilt" => vec!["pan_absolute", "tilt_absolute"],
             other => vec![other],
