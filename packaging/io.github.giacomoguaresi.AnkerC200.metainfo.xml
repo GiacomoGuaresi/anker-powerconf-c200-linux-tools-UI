@@ -32,6 +32,11 @@
     <binary>anker-powerconf-c200-linux-tools</binary>
   </provides>
   <releases>
+    <release version="0.1.1" date="2026-12-04">
+      <description>
+        <p>A new window: the controls on four pages chosen from a bar of icons, the video beside them with its own buttons, a small window with the controls alone, and a dark theme.</p>
+      </description>
+    </release>
     <release version="0.1.0" date="2026-12-03">
       <description>
         <p>First release: camera controls, live preview, profiles and tray icon.</p>
